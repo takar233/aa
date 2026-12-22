@@ -1,0 +1,384 @@
+PASS: T01 free booking | actual=accepted | expected=accepted
+PASS: T02 no buffer gap | actual=conflict | expected=conflict
+PASS: T03 exact five-minute gap | actual=accepted | expected=accepted
+PASS: T04 overlap | actual=conflict | expected=conflict
+PASS: T05 upper day boundary | actual=accepted | expected=accepted
+PASS: T06 invalid interval | actual=rejected | expected=rejected
+PASS: T07 buffer below minimum | actual=rejected | expected=rejected
+PASS: T08 identical retry | actual=duplicate-retry | expected=duplicate-retry
+PASS: T09 ID conflict | actual=id-conflict | expected=id-conflict
+PASS: T10 journal | actual={'id': 'E', 'status': 'id-conflict'} | expected={'id': 'E', 'status': 'id-conflict'}
+Результат: 10/10 тестів пройдено
+
+buffer_minutes,requests,conflicts_detected,elapsed_ms,expected_conflicts,result
+5,10,10,0.042,10,PASS
+5,50,50,0.092,50,PASS
+5,100,100,0.172,100,PASS
+10,10,10,0.018,10,PASS
+10,50,50,0.085,50,PASS
+10,100,100,0.200,100,PASS
+
+id,priority,type,requirement,acceptance_criterion,verification
+R1,Must,stakeholder,"Система має враховувати потреби ініціатора, адміністратора та відповідального за приміщення","Три ролі, потреби та обмеження задокументовано","Inspection: scope.md"
+R2,Must,functional,"Система має приймати валідне бронювання у межах робочого дня","Для вільного інтервалу [60,120) повертається accepted","T01"
+R3,Must,boundary,"Система має відхиляти некоректні часові інтервали","start < 0, start >= end або end > 480 дають rejected","T06"
+R4,Must,buffer,"Між бронюваннями має бути не менше 5 хвилин","[180,220) після [120,180) дає conflict; [185,220) дає accepted","T02;T03"
+R5,Must,conflict,"Система має відхиляти перетин бронювань","Перетин [100,160) і [150,200) дає conflict","T04"
+R6,Must,idempotency,"Повтор того самого ID і даних не створює нового запису","Повертається duplicate-retry","T08"
+R7,Must,consistency,"Той самий ID з іншими даними має давати конфлікт ID","Повертається id-conflict, початковий запис не змінюється","T09"
+R8,Must,audit,"Кожне рішення має потрапити до журналу","У журналі збережено ID і статус останнього запиту","T10"
+R9,Should,quality,"Перевірка має масштабуватися зі збільшенням буфера та кількості конфліктних заявок","Експеримент містить 2 значення буфера та 3 обсяги заявок; фактичні значення часу записані","experiment.py; experiment_results.csv"
+
+# Декларація використання ШІ
+
+**Інструмент:** ChatGPT (OpenAI), модель GPT-6.  
+**Дата:** 21.12.2026.  
+**Мета:** допомога у структуруванні вимог, сценаріїв приймання та критичній перевірці специфікації.
+
+**Отримана допомога:** запропоновано структуру вимог, таблиці трасування, тестові сценарії та перелік неоднозначностей.
+
+**Перевірка:** формулу буфера перевірено на контрольних прикладах; код запущено; результати тестів та експерименту записано у файли. Неперевірені твердження про продуктивність реального сервісу не заявляються.
+
+**Самостійна частина:** постановка предметної області, вибір меж релізу, перевірка тестових результатів та остаточні рішення мають бути підтверджені студентом під час захисту.
+
+requirement_id,requirement_summary,test_ids,evidence
+R1,Ролі та потреби,Inspection,scope.md містить три ролі та потреби
+R2,Валідне бронювання,T01,accepted для вільного інтервалу
+R3,Межі часу,T05;T06,accepted на верхній межі та rejected для некоректного інтервалу
+R4,Мінімальний буфер,T02;T03,conflict при 0 хв і accepted при 5 хв
+R5,Перетин,T04,conflict для інтервалів що перетинаються
+R6,Ідемпотентність,T08,duplicate-retry
+R7,Конфлікт ID,T09,id-conflict
+R8,Журнал,T10,ID та статус збережені
+R9,Експеримент,EXP01-EXP06,2 буфери x 3 обсяги; фактичні вимірювання у experiment_results.csv
+
+case_id,existing_start,existing_end,new_start,new_end,buffer,expected
+D01,120,180,180,220,5,conflict
+D02,120,180,185,220,5,accepted
+D03,120,180,184,220,5,conflict
+D04,100,160,150,200,5,conflict
+D05,100,160,165,200,5,accepted
+
+Feature: Бронювання переговорної кімнати з буфером
+
+  Scenario: Валідне вільне бронювання
+    Given немає інших бронювань
+    When подано заявку на [60,120)
+    Then результат accepted
+
+  Scenario: Порушення мінімального буфера
+    Given існуюче бронювання [120,180) і буфер 5 хвилин
+    When подано заявку [180,220)
+    Then результат conflict
+
+  Scenario: Буфер дотримано
+    Given існуюче бронювання [120,180) і буфер 5 хвилин
+    When подано заявку [185,220)
+    Then результат accepted
+
+  Scenario: Перетин бронювань
+    Given існуюче бронювання [100,160)
+    When подано заявку [150,200)
+    Then результат conflict
+
+  Scenario: Межі робочого дня
+    When подано заявку [450,480)
+    Then результат accepted
+
+  Scenario: Некоректний інтервал
+    When подано заявку [70,70)
+    Then результат rejected
+
+  Scenario: Буфер менше мінімального
+    When система створюється з буфером 4 хвилини
+    Then конфігурація відхиляється
+
+  Scenario: Ідентичний повтор
+    Given заявка A вже прийнята
+    When повторно подано A з тими самими даними
+    Then результат duplicate-retry
+
+  Scenario: Конфлікт ID
+    Given ID A вже використано для [60,120)
+    When ID A подано для [200,240)
+    Then результат id-conflict
+
+  Scenario: Журнал рішення
+    When подано заявку з ID B
+    Then у журналі є ID B і відповідний статус
+
+# Звіт. Лабораторна робота №4
+
+**Варіант 5 — бронювання переговорної кімнати**
+
+## 1. Мета
+Сформувати перевірювану специфікацію та реалізувати перевірку бронювання з обов'язковим буфером між зустрічами.
+
+## 2. Основні правила
+Робочий день — 480 хвилин. Інтервали мають вигляд `[start,end)`. Мінімальний буфер — 5 хвилин. Приклад: після `[120,180)` інтервал `[180,220)` конфліктує, а `[185,220)` допускається.
+
+## 3. Реалізація
+Файл `acceptance.py` містить клас `MeetingRoom`, перевірку меж, буфера, повторного ID, конфлікту ID та журнал рішень.
+
+## 4. Перевірка
+Запуск `python acceptance.py` виконує 10 контрольних тестів. Очікуваний результат — 10/10 PASS.
+
+## 5. Експеримент
+`experiment.py` змінює буфер (5 та 10 хвилин) і кількість контрольних заявок (10, 50, 100). Фактичний час та кількість знайдених конфліктів записуються у `experiment_results.csv`. Час залежить від середовища запуску.
+
+## 6. Висновок
+Реалізовано навчальну модель бронювання з 5-хвилинним буфером. Тести перевіряють основні позитивні та негативні сценарії. Експеримент демонструє роботу за різних параметрів, але не доводить продуктивність мережевого сервісу або безпеку паралельного доступу.
+
+# Частина B. Критична рецензія
+
+| № | Зауваження | Перевірка | Рішення |
+|---:|---|---|---|
+| 1 | Не визначено, чи рівно 5 хвилин допустимі | T03: `[120,180)` та `[185,220)` | Зафіксовано: рівно 5 хвилин допустимо |
+| 2 | Перевірка лише перетину не врахує буфер | T02: `[180,220)` після `[120,180)` | Прийнято: буфер враховується |
+| 3 | Буфер може бути налаштований меншим за мінімум | T07 | Відхилено конфігурацію менше 5 хвилин |
+| 4 | Повтор заявки може створити дубль | T08 | Ідентичний повтор повертає duplicate-retry |
+| 5 | Один ID може бути використаний для іншого часу | T09 | Повертається id-conflict |
+| 6 | Вимірювання одного локального запуску доводить швидкодію сервісу | EXP01–EXP06 — лише локальний вимір | Не робимо такого висновку; потрібне повторення на визначеному середовищі |
+| 7 | Локальний код гарантує конкурентну безпеку | У коді немає БД і транзакцій | Відхилено; конкурентний доступ поза межами релізу |
+
+## Висновок
+Основні ризики усунуто уточненням формули буфера та граничними тестами. Експеримент показує фактичний час конкретного локального запуску, але не є гарантією для іншого обладнання або багатокористувацького сервісу.
+
+"""Експеримент: змінюємо буфер та кількість заявок-конфліктів."""
+from acceptance import MeetingRoom, Booking
+import csv, time
+from pathlib import Path
+
+OUT = Path(__file__).with_name("experiment_results.csv")
+
+def run_case(buffer, conflict_count):
+    # Кожна заявка перевіряється в окремому екземплярі з однаковою базою,
+    # щоб конфлікти між тестовими заявками не спотворювали результат.
+    started = time.perf_counter()
+    statuses = []
+    for i in range(conflict_count):
+        room = MeetingRoom(buffer)
+        room.submit(Booking(f"BASE{i}", 120, 180))
+        statuses.append(room.submit(Booking(f"TRY{i}", 180, 220)))
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    conflicts = statuses.count("conflict")
+    return elapsed_ms, conflicts, len(statuses)
+
+def main():
+    rows = []
+    for buffer in (5, 10):
+        for count in (10, 50, 100):
+            elapsed, conflicts, total = run_case(buffer, count)
+            rows.append({"buffer_minutes": buffer, "requests": total,
+                         "conflicts_detected": conflicts,
+                         "elapsed_ms": f"{elapsed:.3f}",
+                         "expected_conflicts": total,
+                         "result": "PASS" if conflicts == total else "CHECK"})
+    with OUT.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=rows[0].keys())
+        writer.writeheader(); writer.writerows(rows)
+    print("Експеримент завершено. Фактичні результати:")
+    for row in rows: print(row)
+    print(f"Результати записано у {OUT.name}")
+
+if __name__ == "__main__": main()
+
+# Лабораторна робота №4 — варіант 5
+
+**Дисципліна:** Основи програмної інженерії  
+**Тема:** Формування та аналіз вимог до програмного забезпечення  
+**Сценарій:** бронювання переговорної кімнати
+
+## Мета
+Сформувати перевірювану специфікацію, визначити ролі та межі найменшого релізу, реалізувати перевірку часових конфліктів з буфером, провести позитивні й негативні тести та експеримент зі зміною буфера і кількості конфліктів.
+
+## Правила предметної області
+- Час робочого дня задається цілими хвилинами у межах `[0, 480]`.
+- Інтервал бронювання — напіввідкритий `[start, end)`; `start < end`.
+- Мінімальний буфер між бронюваннями — 5 хвилин.
+- Для двох бронювань конфлікт є тоді, коли вони перетинаються або проміжок між ними менший за буфер.
+- Контрольний приклад: існуюче бронювання `[120,180)`; нове `[180,220)` конфліктує з 5-хвилинним буфером, а `[185,220)` є припустимим.
+- Однаковий ID з однаковими даними є повтором; однаковий ID з іншими даними — конфлікт ID.
+
+## Структура
+- `scope.md` — призначення, ролі, межі та конфлікти.
+- `requirements.csv` — функціональні та якісні вимоги, критерії приймання.
+- `trace.csv` — двостороння трасованість вимог і тестів.
+- `acceptance.feature` — сценарії Given–When–Then.
+- `acceptance.py` — реалізація та автоматичні тести T01–T10.
+- `data.csv` — контрольні дані експерименту.
+- `experiment.py` — експеримент зі зміною буфера та кількості конфліктів.
+- `experiment_results.csv` — фактичні результати запуску експерименту.
+- `draft.md`, `prompts.md`, `review.md`, `declaration.md` — постановка, робота з ШІ, критична перевірка та декларація.
+- `report.md` — короткий звіт.
+
+## Запуск
+Потрібен Python 3.10+ без сторонніх бібліотек.
+
+```bash
+python acceptance.py
+python experiment.py
+```
+
+## Обмеження
+Це локальна однопроцесна навчальна модель. Вона не є готовою системою бронювання: не реалізує мережеву взаємодію, авторизацію, базу даних чи транзакційне блокування. Вимірювання часу є локальним експериментом, а не гарантією продуктивності в іншому середовищі.
+
+## Результат перевірки у цьому середовищі
+
+Автоматичні тести: **10/10 PASS**. Фактичні результати експерименту наведено в `experiment_results.csv`; консольний вивід — у `test_output.txt` та `experiment_output.txt`.
+
+"""Навчальна модель бронювання переговорної кімнати та тести."""
+from dataclasses import dataclass
+
+DAY_END = 480
+MIN_BUFFER = 5
+
+@dataclass(frozen=True)
+class Booking:
+    booking_id: str
+    start: int
+    end: int
+
+class MeetingRoom:
+    def __init__(self, buffer_minutes=MIN_BUFFER):
+        if not isinstance(buffer_minutes, int) or isinstance(buffer_minutes, bool) or buffer_minutes < MIN_BUFFER:
+            raise ValueError(f"Буфер має бути цілим числом не менше {MIN_BUFFER} хв")
+        self.buffer = buffer_minutes
+        self.bookings = {}
+        self.journal = []
+
+    def submit(self, booking):
+        if not isinstance(booking, Booking):
+            return self._log("", "rejected")
+        if (not booking.booking_id or not isinstance(booking.start, int) or
+            isinstance(booking.start, bool) or not isinstance(booking.end, int) or
+            isinstance(booking.end, bool) or booking.start < 0 or
+            booking.start >= booking.end or booking.end > DAY_END):
+            return self._log(booking.booking_id, "rejected")
+        old = self.bookings.get(booking.booking_id)
+        if old is not None:
+            return self._log(booking.booking_id, "duplicate-retry" if old == booking else "id-conflict")
+        for current in self.bookings.values():
+            # A gap equal to buffer is allowed; a smaller gap is a conflict.
+            if booking.start < current.end + self.buffer and current.start < booking.end + self.buffer:
+                return self._log(booking.booking_id, "conflict")
+        self.bookings[booking.booking_id] = booking
+        return self._log(booking.booking_id, "accepted")
+
+    def _log(self, booking_id, status):
+        self.journal.append({"id": booking_id, "status": status})
+        return status
+
+
+def run_tests():
+    results = []
+    def check(name, actual, expected):
+        ok = actual == expected
+        results.append((name, actual, expected, ok))
+    r = MeetingRoom()
+    check("T01 free booking", r.submit(Booking("A", 60, 120)), "accepted")
+    r = MeetingRoom(); r.submit(Booking("A", 120, 180))
+    check("T02 no buffer gap", r.submit(Booking("B", 180, 220)), "conflict")
+    r = MeetingRoom(); r.submit(Booking("A", 120, 180))
+    check("T03 exact five-minute gap", r.submit(Booking("B", 185, 220)), "accepted")
+    r = MeetingRoom(); r.submit(Booking("A", 100, 160))
+    check("T04 overlap", r.submit(Booking("B", 150, 200)), "conflict")
+    check("T05 upper day boundary", MeetingRoom().submit(Booking("C", 450, 480)), "accepted")
+    check("T06 invalid interval", MeetingRoom().submit(Booking("D", 70, 70)), "rejected")
+    try:
+        MeetingRoom(4); config = "accepted"
+    except ValueError:
+        config = "rejected"
+    check("T07 buffer below minimum", config, "rejected")
+    r = MeetingRoom(); b = Booking("E", 20, 40)
+    r.submit(b); check("T08 identical retry", r.submit(b), "duplicate-retry")
+    check("T09 ID conflict", r.submit(Booking("E", 60, 80)), "id-conflict")
+    check("T10 journal", r.journal[-1], {"id": "E", "status": "id-conflict"})
+    for name, actual, expected, ok in results:
+        print(f'{"PASS" if ok else "FAIL"}: {name} | actual={actual} | expected={expected}')
+    passed = sum(x[3] for x in results)
+    print(f"Результат: {passed}/{len(results)} тестів пройдено")
+    return passed == len(results)
+
+if __name__ == "__main__":
+    raise SystemExit(0 if run_tests() else 1)
+
+# Межі системи та зацікавлені сторони
+
+## Призначення
+Система приймає або відхиляє заявки на бронювання однієї переговорної кімнати та не допускає накладання бронювань з урахуванням часу на підготовку/прибирання.
+
+## Ролі та потреби
+| Роль | Потреба | Очікуваний результат | Обмеження |
+|---|---|---|---|
+| Працівник/ініціатор | Забронювати кімнату на потрібний час | Отримати статус заявки | Не може зайняти вже заброньований або буферний час |
+| Адміністратор | Керувати доступністю кімнати | Бачити прийняті заявки та конфлікти | Не допускає порушення буфера |
+| Відповідальний за приміщення | Мати час для підготовки кімнати | Буфер між бронюваннями | Буфер не може бути меншим за 5 хвилин у базовому сценарії |
+
+## Межі найменшого релізу
+Входить: створення заявки; перевірка часу; перевірка буфера; перевірка повторного ID; журнал статусів. Не входить: облікові записи, календарна інтеграція, сповіщення, оплата, кілька кімнат, зміна часового поясу, мережеві транзакції.
+
+## Правила
+1. Робочий день: `[0,480]` хвилин.
+2. Інтервал має цілі значення та задовольняє `0 <= start < end <= 480`.
+3. Буфер за замовчуванням — 5 хвилин.
+4. Для існуючого `[a,b)` і нового `[c,d)` конфлікт, якщо `c < b + buffer` та `a < d + buffer`. Це правило симетрично враховує буфер між бронюваннями.
+5. Контрольний приклад: існуюче `[120,180)`: `[180,220)` — conflict; `[185,220)` — accepted.
+6. Однаковий ID та однакові дані — `duplicate-retry`; той самий ID з іншими даними — `id-conflict`.
+
+## Конфлікти інтересів і рішення
+| Конфлікт | Ризик | Рішення | Перевірка |
+|---|---|---|---|
+| Ініціатор хоче суміжне бронювання, відповідальний потребує часу на підготовку | Кімната не готова до наступної зустрічі | Вимагати буфер не менше 5 хв | T02, T03 |
+| Ініціатор хоче подовжити бронювання, але наступна заявка вже є | Перетин заявок | Відхилити нову заявку зі статусом `conflict` | T04 |
+| Повторна відправка проти дублювання | Два однакові записи | Ідемпотентний повтор | T07 |
+
+## Відкриті питання
+- Чи може адміністратор змінювати буфер у робочому середовищі?
+- Чи потрібне скасування бронювання?
+- Чи можуть існувати різні буфери до та після зустрічі?
+
+# Запити до ШІ та перевірка
+
+## Частина A — формування вимог
+**Запит:** «Для сценарію бронювання переговорної кімнати сформуй перевірювані вимоги, ролі, межі релізу та Given–When–Then критерії. Обов'язково врахуй 5-хвилинний буфер і контрольний приклад [120,180), [180,220), [185,220). Не додавай функцій поза межами завдання».
+
+**Перевірка:** правило буфера перевірено граничними тестами T02 і T03; інтервал з проміжком 5 хвилин приймається, а з меншим проміжком відхиляється.
+
+## Частина B — критична рецензія
+**Запит:** «Перевір вимоги та код на неоднозначність буфера, межі дня, повтори ID, журнал і відповідність тестів вимогам. Вкажи непідтверджені твердження».
+
+**Перевірка:** пропозиції звірено з кодом, тестами, CSV та фактичним запуском. Не заявляється мережевий захист або production-ready продуктивність.
+
+# Частина A. Чернетка постановки
+
+## Проблема
+Бронювання переговорної кімнати можуть накладатися або залишати недостатньо часу для підготовки приміщення між зустрічами.
+
+## Мета
+Створити локальну модель, яка перевіряє інтервал бронювання та обов'язковий буфер щонайменше 5 хвилин.
+
+## Припущення
+- День представлений хвилинами від 0 до 480.
+- Інтервали напіввідкриті `[start,end)`.
+- Буфер симетричний: між завершенням однієї зустрічі та початком іншої має бути не менше заданої кількості хвилин.
+- Рівно 5 хвилин є допустимим проміжком; менший проміжок конфліктує.
+- Дані зберігаються в пам'яті лише під час запуску.
+
+## Контрольний приклад
+Існуюче бронювання `[120,180)`, буфер 5 хвилин:
+- `[180,220)` — `conflict`;
+- `[184,220)` — `conflict`;
+- `[185,220)` — `accepted`.
+
+## Пріоритети
+Must: ролі, межі часу, мінімальний буфер, конфлікти, повтор ID, журнал. Should: експериментальна оцінка зміни кількості заявок та буфера. Мережеву продуктивність не заявляємо.
+
+Експеримент завершено. Фактичні результати:
+{'buffer_minutes': 5, 'requests': 10, 'conflicts_detected': 10, 'elapsed_ms': '0.042', 'expected_conflicts': 10, 'result': 'PASS'}
+{'buffer_minutes': 5, 'requests': 50, 'conflicts_detected': 50, 'elapsed_ms': '0.092', 'expected_conflicts': 50, 'result': 'PASS'}
+{'buffer_minutes': 5, 'requests': 100, 'conflicts_detected': 100, 'elapsed_ms': '0.172', 'expected_conflicts': 100, 'result': 'PASS'}
+{'buffer_minutes': 10, 'requests': 10, 'conflicts_detected': 10, 'elapsed_ms': '0.018', 'expected_conflicts': 10, 'result': 'PASS'}
+{'buffer_minutes': 10, 'requests': 50, 'conflicts_detected': 50, 'elapsed_ms': '0.085', 'expected_conflicts': 50, 'result': 'PASS'}
+{'buffer_minutes': 10, 'requests': 100, 'conflicts_detected': 100, 'elapsed_ms': '0.200', 'expected_conflicts': 100, 'result': 'PASS'}
+Результати записано у experiment_results.csv
